@@ -35,6 +35,9 @@ from app.guardrail import validate_sql
 _DEFAULT_MAX_ROWS = int(os.environ.get("DATAPILOT_MAX_ROWS", "1000"))
 _DEFAULT_TIMEOUT_S = float(os.environ.get("DATAPILOT_QUERY_TIMEOUT", "8"))
 
+_CONNECTION_LOCK = threading.Lock()
+_CONNECTIONS: dict[str, dict] = {}
+
 
 def _jsonable(v):
     if v is None or isinstance(v, (bool, int, float, str)):
@@ -65,6 +68,7 @@ class SQLExecutor:
         self.use_static_guardrail, self.harden_engine = use_static_guardrail, harden_engine
         self.cache_dir = Path(cache_dir) if cache_dir else _cache_dir()
         self._con = None
+        self._connection_key: str | None = None
         self._report: dict = {}
 
     # ------------------------------------------------------------------ database file
@@ -94,11 +98,28 @@ class SQLExecutor:
         if self._con is not None:
             return self._con
         import duckdb
-        con = duckdb.connect(str(self._ensure_db()), read_only=True)
-        if self.harden_engine:
-            self._harden(con, duckdb)
-        self._con = con
-        return con
+        path = self._ensure_db()
+        key = str(path)
+        with _CONNECTION_LOCK:
+            entry = _CONNECTIONS.get(key)
+            if entry is not None:
+                entry["refs"] += 1
+                self._con = entry["con"]
+                self._connection_key = key
+                self._report = dict(entry["report"])
+                return self._con
+
+            con = duckdb.connect(str(path), read_only=True)
+            try:
+                if self.harden_engine:
+                    self._harden(con, duckdb)
+                _CONNECTIONS[key] = {"con": con, "refs": 1, "report": dict(self._report)}
+                self._con = con
+                self._connection_key = key
+                return con
+            except Exception:
+                con.close()
+                raise
 
     def _harden(self, con, duckdb) -> None:
         report = {}
@@ -181,8 +202,17 @@ class SQLExecutor:
                 pass
 
     def close(self) -> None:
-        if self._con is not None:
-            try:
+        if self._con is None:
+            return
+        with _CONNECTION_LOCK:
+            key = self._connection_key
+            entry = _CONNECTIONS.get(key) if key is not None else None
+            if entry is None:
                 self._con.close()
-            finally:
-                self._con = None
+            else:
+                entry["refs"] -= 1
+                if entry["refs"] == 0:
+                    entry["con"].close()
+                    del _CONNECTIONS[key]
+            self._con = None
+            self._connection_key = None
