@@ -1,0 +1,4 @@
+# Lean set for GitHub Actions: everything the LLM-free test-suite needs.
+-r requirements.txt
+numpy
+pytest>=8.0

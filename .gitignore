@@ -1,0 +1,25 @@
+__pycache__/
+*.py[cod]
+*.so
+.Python
+env/
+venv/
+.venv/
+.env
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.DS_Store
+.idea/
+.vscode/
+*.log
+
+# secrets: never commit these
+.streamlit/secrets.toml
+
+# generated at runtime
+outputs/
+chroma_data/
+.cache/
+evals/.llm_cache/
+# NOTE: evals/results/*.json is deliberately NOT ignored - commit your measured results.

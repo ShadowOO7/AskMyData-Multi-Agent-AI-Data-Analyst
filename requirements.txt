@@ -1,0 +1,12 @@
+# Lean runtime set: what the hosted app needs (Streamlit Community Cloud reads this file).
+streamlit>=1.38.0
+langgraph>=0.2.0
+langchain-core>=0.3.0
+langchain-openai>=0.2.0        # OpenAI, and NVIDIA's OpenAI-compatible endpoint
+duckdb>=1.0.0
+pandas>=2.0.0
+openpyxl>=3.1.0                # Excel uploads
+matplotlib>=3.7.0
+mcp>=1.1.0,<2.0.0              # MCP 2.x renamed FastMCP and breaks the tool servers
+python-dotenv>=1.0.0
+pydantic>=2.7.0

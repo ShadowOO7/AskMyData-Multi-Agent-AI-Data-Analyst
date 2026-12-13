@@ -1,0 +1,11 @@
+.git
+.github
+.env
+__pycache__
+*.pyc
+outputs
+chroma_data
+.cache
+evals/.llm_cache
+.pytest_cache
+tests

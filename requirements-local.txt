@@ -1,0 +1,4 @@
+# Running on your own machine with a local model (Ollama) and embedding-based memory.
+-r requirements.txt
+langchain-ollama>=0.2.0
+chromadb>=0.5.0

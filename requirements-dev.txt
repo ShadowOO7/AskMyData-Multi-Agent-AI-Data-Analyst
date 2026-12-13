@@ -1,0 +1,5 @@
+# Everything, including the test-suite.
+-r requirements-local.txt
+pytest>=8.0
+# Optional: only if you set LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY (unverified integration)
+# langfuse>=2.0.0
