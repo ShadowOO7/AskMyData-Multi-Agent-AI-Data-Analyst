@@ -36,7 +36,7 @@ def test_theme_never_hides_markup_we_generate():
 
 
 def test_product_name_and_copy():
-    assert "SQL for Everybody" in ui.hero_html() and ui.PRODUCT_NAME == "SQL for Everybody"
+    assert "AskMyData" in ui.hero_html() and ui.PRODUCT_NAME == "AskMyData"
     assert "chart" in ui.hero_html().lower() and "never changed" in ui.hero_html()
 
 

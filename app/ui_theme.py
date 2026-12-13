@@ -1,5 +1,5 @@
 """
-Visual design for SQL for Everybody, kept out of streamlit_app.py so the markup is plain, testable Python.
+Visual design for AskMyData, kept out of streamlit_app.py so the markup is plain, testable Python.
 
 Concept: an engineer's notebook. The page is graph paper (sand paper, a fine brown grid, an orange line every
 fifth square). Every answer is a card that is stamped with how it was checked, because verification is what this
@@ -18,7 +18,7 @@ from __future__ import annotations
 import html
 import re
 
-PRODUCT_NAME = "SQL for Everybody"
+PRODUCT_NAME = "AskMyData"
 
 FONTS_IMPORT = ("@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500"
                 "&family=IBM+Plex+Sans:wght@400;500;600&family=Young+Serif&display=swap');")

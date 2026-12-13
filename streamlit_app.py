@@ -20,7 +20,7 @@ from contextlib import nullcontext
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="SQL for Everybody", page_icon="\U0001F4D0", layout="centered", initial_sidebar_state="expanded")
+st.set_page_config(page_title="AskMyData", page_icon="\U0001F4D0", layout="centered", initial_sidebar_state="expanded")
 
 
 def _load_secrets_into_env() -> None:
