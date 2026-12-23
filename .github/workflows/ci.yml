@@ -25,3 +25,32 @@ jobs:
         with:
           name: guardrail-report
           path: evals/results/guardrail_report.json
+      - run: docker compose config --quiet
+      - run: pipx run ruff check app tests streamlit_app.py --select E9,F63,F7,F82
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Report all advisories and block new issues
+        run: |
+          pipx run pip-audit -r requirements.lock --no-deps --disable-pip --format=json --output=audit.json || {
+            python - <<'PYTHON'
+          import json
+          from pathlib import Path
+          findings = [(p["name"], p["version"], v) for p in json.loads(Path("audit.json").read_text())["dependencies"] for v in p.get("vulns", [])]
+          if not findings:
+              raise SystemExit("Dependency scan failed")
+          for package, version, issue in findings:
+              if (package, version, issue["id"]) != ("pillow", "13.0.0", "CVE-2026-137940") or issue["fix_versions"]:
+                  raise SystemExit(f"Review {package}: {issue}")
+              print("::warning::Pillow CVE-2026-137940 remains unpatched. See SECURITY.md.")
+          PYTHON
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-audit
+          path: audit.json

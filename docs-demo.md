@@ -66,3 +66,5 @@ NVIDIA_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 ```
 
 To default to a hosted model set LLM_PROVIDER to openai or nvidia. Provider-specific keys take precedence over LLM_API_KEY for the configured provider. The masked personal key field is session-only. Anyone with UI access can use a configured key against its provider. Switching models clears conversation history. API clients still require ALLOW_REMOTE_MODEL=true for remote models.
+
+For the shorter sales-only regression suite, run `python -m tests.sales_benchmark` or append `--full` for all 53 questions.
