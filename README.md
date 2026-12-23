@@ -1,4 +1,8 @@
-# SQL for Everybody
+# AskMyData
+
+[Interactive demo setup](docs-demo.md) · [Security and access controls](SECURITY.md)
+
+The public interface supports both sample datasets, multiple-table joins, follow-up questions, interactive charts, and CSV, Excel and PDF downloads. Visitor access is open by default. The authenticated API and optional private PostgreSQL view are separate.
 
 Ask questions about your own spreadsheet in plain English. Upload a CSV or Excel file, ask a question, and get the answer
 together with the SQL behind it and a note on how it was checked. If the result can be charted, the app offers a chart and

@@ -65,3 +65,9 @@ class GraphState(TypedDict, total=False):
     status: Literal["pending", "planning", "querying", "validating", "interpreting", "done", "rejected"]
     trace: List[AgentTrace]
     iteration_count: int
+    interactive: bool
+    stop_retry: bool
+    snapshot: bool
+    previous: Optional[dict]
+    metrics: list[dict]
+    evidence: list[str]

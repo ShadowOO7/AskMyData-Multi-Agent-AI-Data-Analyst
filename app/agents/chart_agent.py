@@ -64,6 +64,11 @@ def chart_agent_node(state: GraphState) -> GraphState:
     trace = list(state.get("trace", []))
     rows = state.get("sql_result") or []
 
+    if state.get("interactive"):
+        import pandas as pd
+        from app.analysis import chart_spec
+        spec=chart_spec(pd.DataFrame(rows),state["raw_query"])
+        return {"chart_spec":spec,"chart_error":None if spec else "No numeric fields."}
     if len(rows) < 2:
         error = f"Not enough rows to chart (need at least 2, got {len(rows)}) - the result is a single aggregate value, not a breakdown."
         trace.append({"agent": "chart_agent", "action": "generate_chart", "detail": error})

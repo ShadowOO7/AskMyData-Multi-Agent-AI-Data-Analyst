@@ -18,6 +18,15 @@ Stdlib only.
 from __future__ import annotations
 
 import json
+import threading
+from functools import wraps
+
+_lock=threading.RLock()
+def serialized(fn):
+    @wraps(fn)
+    def call(*a,**kw):
+        with _lock:return fn(*a,**kw)
+    return call
 import os
 import tempfile
 from dataclasses import asdict, dataclass
@@ -102,6 +111,7 @@ class Ledger:
     def total_usd(self) -> float:
         return sum(v.get("usd", 0.0) for v in self._load().values())
 
+    @serialized
     def add(self, provider: str, usd: float, input_tokens: int, output_tokens: int) -> None:
         data = self._load()
         row = data.setdefault(provider, {"usd": 0.0, "input_tokens": 0, "output_tokens": 0, "calls": 0})

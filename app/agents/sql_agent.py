@@ -98,9 +98,9 @@ def sql_agent_node(state: GraphState) -> GraphState:
     if not isinstance(schema, dict) or schema.get("error") or not schema.get("columns"):
         error = (schema or {}).get("error") if isinstance(schema, dict) else "schema unavailable"
         trace.append({"agent": "sql_agent", "action": "get_schema", "detail": f"failed: {error}"})
-        return {**state, "sql_error": error or "schema unavailable", "trace": trace, "status": "validating"}
+        return {**state, "stop_retry":True,"sql_result":None,"sql_error": error or "schema unavailable", "trace": trace, "status": "validating"}
 
-    columns_str = ", ".join(f"{c['name']} ({c['type']})" for c in schema["columns"])
+    columns_str = ", ".join(f"{c.get('prefix','')}{c['name']} ({c['type']})" for c in schema["columns"])
     column_names = [c["name"] for c in schema["columns"]]
 
     prev_error = state.get("sql_error")
@@ -126,6 +126,8 @@ def sql_agent_node(state: GraphState) -> GraphState:
         prompt = SQL_GEN_PROMPT.format(table=schema["table"], columns=columns_str, business_context=business_context_str, data_hints=data_hints_str,
                                        question=state["raw_query"])
 
+    if state.get("interactive") and retry_reason:
+        prompt+="\nAvoid these previous unsuccessful queries: "+str([a.get("sql") for a in attempts])[:2000]
     sql_query = _clean_sql(llm_mod.get_llm(token=state.get("run_token")).invoke(prompt).content)
 
     if sql_query.upper().rstrip(".") == "NOT_COMPUTABLE":
@@ -138,7 +140,14 @@ def sql_agent_node(state: GraphState) -> GraphState:
                 "sql_error": error, "not_computable": True, "sql_retry_count": retry_count, "attempts": attempts,
                 "trace": trace, "status": "validating"}
 
+    if len(sql_query)>16000:return {**state,"stop_retry":True,"sql_result":None,"sql_error":"Query too long."}
+    if state.get("interactive") and any(a["sql"]==sql_query for a in attempts):
+        return {**state,"sql_result":None,"sql_error":"Repeated failed query. Please clarify.","stop_retry":True,"sql_retry_count":retry_count}
     result = mcp_client.call_mcp_tool(_SQL_SERVER, "execute_sql", {"query": sql_query}, dataset=dataset)
+    if state.get("interactive") and (result.get("truncated") or result.get("blocked")):
+        state={**state,"stop_retry":True}
+        if result.get("truncated"):
+            result={**result,"rows":[],"error":"Too many results. Filter or aggregate the data."}
     rows = result.get("rows") or []
     trace.append({"agent": "sql_agent", "action": "execute_sql",
                   "detail": f"query={sql_query!r} error={result.get('error')} rows={len(rows)}"})

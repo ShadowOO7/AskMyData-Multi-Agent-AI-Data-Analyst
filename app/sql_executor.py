@@ -21,6 +21,8 @@ NOTE: written against DuckDB's documented API ("Securing DuckDB" guide). Run
 from __future__ import annotations
 
 import hashlib
+import re
+import json
 import os
 import tempfile
 import threading
@@ -86,8 +88,13 @@ class SQLExecutor:
         tmp.unlink(missing_ok=True)
         con = duckdb.connect(str(tmp))
         try:
-            csv_literal = str(self.dataset.path).replace("'", "''")
-            con.execute(f'CREATE TABLE "{self.dataset.table}" AS SELECT * FROM read_csv_auto(\'{csv_literal}\')')
+            if self.dataset.abs_path and self.dataset.path.suffix==".parquet":
+                for source in self.dataset.path.parent.glob("t_*.parquet"):
+                    if not re.fullmatch("t_[a-z0-9_]+",source.stem):raise ValueError("Invalid table")
+                    con.execute(f"CREATE TABLE {source.stem} AS FROM read_parquet(?)",[str(source)])
+            else:
+                csv_literal = str(self.dataset.path).replace("'", "''")
+                con.execute(f'CREATE TABLE "{self.dataset.table}" AS SELECT * FROM read_csv_auto(\'{csv_literal}\')')
         finally:
             con.close()
         os.replace(tmp, path)
@@ -159,6 +166,9 @@ class SQLExecutor:
         con = self._connect()
         cur = con.cursor()
         try:
+            if self.dataset.path.suffix==".parquet":
+                names=[r[0] for r in cur.execute("SHOW TABLES").fetchall()]
+                return {"table":", ".join(names),"columns":[dict(prefix=name+".",name=r[0],type=r[1]) for name in names for r in cur.execute(f"DESCRIBE {name}").fetchall()]}
             rows = cur.execute(f'DESCRIBE "{self.dataset.table}"').fetchall()
         finally:
             cur.close()
@@ -180,12 +190,25 @@ class SQLExecutor:
         timer = threading.Timer(self.timeout_s, cur.interrupt)
         timer.start()
         try:
+            if self.use_static_guardrail:
+                statements=cur.extract_statements(sql)
+                if len(statements)!=1 or statements[0].type!=duckdb.StatementType.SELECT:
+                    return {**base,"error":"[BLOCKED_SQL] Expected a single SELECT","blocked":True,"category":"statement"}
             cur.execute(sql)
             if cur.description is None:
                 rows, truncated = [], False
             else:
                 cols = [d[0] for d in cur.description]
-                fetched = cur.fetchmany(self.max_rows + 1)
+                if len(cols)>200 or len(set(cols))!=len(cols):
+                    return {**base,"error":"Use up to 200 uniquely named output columns."}
+                fetched=[]
+                size=0
+                while len(fetched)<=self.max_rows:
+                    row=cur.fetchone()
+                    if row is None:break
+                    size+=len(json.dumps(row,default=str))
+                    if size>2000000:return {**base,"error":"Result too large. Filter or aggregate."}
+                    fetched.append(row)
                 truncated = len(fetched) > self.max_rows
                 rows = [dict(zip(cols, (_jsonable(x) for x in r))) for r in fetched[: self.max_rows]]
             return {**base, "rows": rows, "truncated": truncated, "elapsed_s": time.perf_counter() - t0}

@@ -10,7 +10,7 @@ def route_after_planning(state: GraphState) -> str:
 
 def route_after_validation(state: GraphState) -> str:
     flags = PipelineFlags.from_state(state)
-    if flags.validator and flags.retry and not state.get("used_python"):
+    if not state.get("stop_retry") and flags.validator and flags.retry and not state.get("used_python"):
         fixable = (bool(state.get("sql_error")) or bool(state.get("missing_columns"))) and not state.get("not_computable")
         if not state.get("validated") and fixable and state.get("sql_retry_count", 0) < flags.max_retries:
             return "retry"

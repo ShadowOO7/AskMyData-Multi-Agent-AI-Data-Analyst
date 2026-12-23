@@ -1,0 +1,28 @@
+x-app: &app
+  build: .
+  env_file:
+    - path: .env
+      required: false
+  mem_limit: 2g
+  pids_limit: 256
+  security_opt: ["no-new-privileges:true"]
+  environment: &model
+    OLLAMA_BASE_URL: ${DOCKER_OLLAMA_URL:-http://host.docker.internal:11434}
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+services:
+  ui:
+    <<: *app
+    environment:
+      <<: *model
+      ASKMYDATA_API_TOKEN: ""
+    ports: ["127.0.0.1:8501:8501"]
+  api:
+    <<: *app
+    environment:
+      <<: *model
+      ASKMYDATA_UI_TOKEN: ""
+      ASKMYDATA_POSTGRES_TOKEN: ""
+      POSTGRES_DSN: ""
+    command: uvicorn app.api:app --host 0.0.0.0
+    ports: ["127.0.0.1:8000:8000"]

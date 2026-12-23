@@ -66,8 +66,8 @@ async def _call_tool_async(server_script, tool_name, arguments, env):
 def call_mcp_tool(server_script, tool_name, arguments, dataset=None):
     """Returns the first parsed content block, or {"error": ...} if the call itself failed."""
     try:
-        results = asyncio.run(_call_tool_async(server_script, tool_name, arguments, _server_env(dataset)))
-        return results[0] if results else {"error": "[MCP_EMPTY_RESULT]"}
+        results = asyncio.run(asyncio.wait_for(_call_tool_async(server_script, tool_name, arguments, _server_env(dataset)),timeout=45))
+        return results[0] if results and isinstance(results[0],dict) else {"error": "[MCP_EMPTY_RESULT]"}
     except Exception as e:
         return {"error": f"[MCP_CLIENT_ERROR] {type(e).__name__}: {e}"}
 

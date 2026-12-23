@@ -1,17 +1,26 @@
 [theme]
 base = "light"
-primaryColor = "#B3410A"
-backgroundColor = "#EADFC6"
-secondaryBackgroundColor = "#FAF4E4"
-textColor = "#2A2118"
-font = "sans serif"
+primaryColor = "#b74106"
+backgroundColor = "#faf3e3"
+secondaryBackgroundColor = "#ebdfc6"
+textColor = "#2b2118"
+borderColor = "#bcad94"
+chartCategoricalColors = ["#bb4309", "#426a61", "#d58e30", "#664934", "#747749"]
+
+[theme.sidebar]
+backgroundColor = "#faf3e3"
+secondaryBackgroundColor = "#ebdfc6"
 
 [server]
+address = "127.0.0.1"
 maxUploadSize = 20
 enableXsrfProtection = true
-
-[browser]
-gatherUsageStats = false
+enableCORS = true
+disconnectedSessionTTL = 60
 
 [client]
 toolbarMode = "minimal"
+showErrorDetails = "none"
+
+[browser]
+gatherUsageStats = false

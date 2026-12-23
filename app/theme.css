@@ -1,0 +1,67 @@
+/* Four 30px subdivisions preserve the original 120px orange grid. */
+[data-testid="stAppViewContainer"] {
+  --fine: rgba(93,69,39,.14);
+  --major: rgba(188,66,7,.30);
+  background-color: #e9ddc3;
+  background-image:
+    linear-gradient(90deg,var(--major) 1px,transparent 1px),
+    linear-gradient(var(--major) 1px,transparent 1px),
+    linear-gradient(90deg,var(--fine) 1px,transparent 1px),
+    linear-gradient(var(--fine) 1px,transparent 1px);
+  background-size:120px 120px,120px 120px,30px 30px,30px 30px;
+  background-position:center top;
+  color:#2b2118;
+}
+[data-testid="stHeader"], [data-testid="stBottom"], [data-testid="stBottom"] > div {
+  background:transparent;
+}
+[data-testid="stSidebar"] {background:#faf3e3;border-right:1.5px solid #2b2118}
+[data-testid="stSidebar"] h2 {
+  font: bold 1.28rem Georgia,serif;
+  letter-spacing:-.04em;
+  padding:0;
+}
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {
+  font-size:1rem;line-height:1.5;color:#6b5842;
+}
+[data-testid="stMainBlockContainer"] {
+  max-width: 55rem; padding: 4.65rem 2.2rem 8rem;
+}
+.dp-brand {display:flex; align-items:center; gap:.6em; margin-bottom:1.35rem}
+.dp-brand h1 {padding:0;font-size:clamp(2rem,4vw,2.7rem);line-height:1.2;letter-spacing:-.035em}
+.dp-mark {
+  display:block; width:30px;height:30px;position:relative;
+  border:2px solid #b74106;border-radius:2px;margin-right:3px;
+}
+.dp-mark::before,.dp-mark::after {
+  content:"";position:absolute;top:50%;left:50%;width:40px;height:2px;background:#b74106;
+  transform:translate(-50%,-50%);
+}
+.dp-mark::after {transform:translate(-50%,-50%) rotate(90deg)}
+.dp-intro {font-size:1.03rem;line-height:1.6;max-width:30rem;margin:0 0 .6rem}
+.dp-welcome {
+  border:1.5px dashed #2b2118;background:#faf3e3cc;
+  padding:2rem 1.4rem 1.5rem;line-height:1.55;
+}
+.dp-welcome h2 {font-size:1.35rem;padding:0 0 1.3rem}
+.st-key-suggestions button {
+  border:1.5px solid #2b2118;border-radius:50px;
+  background:#faf3e3;color:#2b2118;min-height:2.55rem;padding:.4rem .6rem;
+}
+.st-key-suggestions button p {font-size:.875rem;line-height:1.25}
+.st-key-suggestions button:is(:hover,:focus-visible) {
+  background:#b74106;color:white;border-color:#b74106;
+}
+[data-testid="stChatInput"] {
+  max-width:44rem;margin:auto;background:#faf3e3;border:1.5px solid #2b2118;
+  border-radius:7px;padding:.5rem .8rem;
+}
+[data-testid="stChatInput"]:focus-within {outline:2px solid #b74106}
+[data-testid="stChatMessage"],[data-testid="stMain"] details {
+  background:#faf3e3f5;padding:1rem;border-radius:6px;
+}
+@media(max-width:640px) {
+  [data-testid="stMainBlockContainer"] {padding:4rem 1rem 7rem}
+  .dp-welcome {padding:1rem}
+  .dp-welcome h2 {padding-bottom:.5rem}
+}

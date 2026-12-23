@@ -22,14 +22,15 @@ def planner_node(state: GraphState) -> GraphState:
     dataset = state.get("dataset_name") or default_dataset_name()
     route = decide_route(state["raw_query"])
 
-    plan = ["python_analysis" if route.correlation_route else "query_sql", "validate"]
+    correlation=route.correlation_route and not state.get("snapshot")
+    plan = ["python_analysis" if correlation else "query_sql", "validate"]
     if route.needs_chart:
         plan.append("generate_chart")
     plan.append("interpret")
 
     trace = list(state.get("trace", []))
     detail = f"plan={plan}"
-    if route.correlation_route:
+    if correlation:
         detail += " (routed to Python by keyword match: correlation)"
     if route.needs_chart:
         detail += " (chart requested by keyword match)"
@@ -44,9 +45,9 @@ def planner_node(state: GraphState) -> GraphState:
     return {
         **state,
         "dataset_name": dataset,
-        "needs_sql": not route.correlation_route,
-        "needs_python": route.correlation_route,
-        "correlation_route": route.correlation_route,
+        "needs_sql": not correlation,
+        "needs_python": correlation,
+        "correlation_route": correlation,
         "needs_chart": route.needs_chart,
         "business_context": business_context,
         "plan": plan,

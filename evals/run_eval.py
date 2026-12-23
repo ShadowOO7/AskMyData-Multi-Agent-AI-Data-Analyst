@@ -186,6 +186,15 @@ def main(argv=None):
         result = run_eval(graph=graph, questions=questions, flags=ARMS[arm], repeats=args.repeats, label=label, progress=not args.quiet)
         results[arm] = result
         path = save_result(provider, model, arm, ARMS[arm], args.repeats, args.dataset, result)
+        runs=result["runs"]
+        if runs and not args.oracle:
+            summary_path=Path("outputs/benchmarks.jsonl")
+            summary_path.parent.mkdir(exist_ok=True)
+            with summary_path.open("a") as out:
+                print(json.dumps(dict(model=label,questions=len(questions),checks=len(runs),
+                        passed=sum(bool(r["passed"]) for r in runs),seconds=sum(r["wall_s"] for r in runs),
+                        tokens=sum(r["input_tokens"]+r["output_tokens"] for r in runs),
+                        usd=sum(r["cost_usd"] for r in runs))),file=out)
         print(format_summary(label, result))
         print(f"saved -> {path}")
         if result.get("aborted"):
