@@ -1,26 +1,31 @@
 """
-MCP server: fixed, safe pandas statistics for ONE dataset (DATAPILOT_DATASET).
+MCP server: Python/pandas analysis tools, exposed over stdio.
 
-Deliberately NOT arbitrary code execution (no exec of LLM output): only compute_correlation
-and compute_stat, with column names validated against the dataset.
+DELIBERATE DESIGN CHOICE: this does NOT execute arbitrary LLM-generated
+Python code (no `exec()`). The original project plan called for a
+sandboxed `run_python(code, dataframe)` tool with Docker isolation — that
+is real future work, but "never exec LLM-generated code without a
+sandbox" is exactly the kind of shortcut that's easy to regret. Until
+real sandboxing is in place, this server instead exposes a small, fixed
+set of safe statistical operations. It solves the actual problem we hit
+(Q6: correlation + raw values fighting DuckDB's GROUP BY rules) without
+the exec() risk.
 """
 
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
-import pandas as pd  # noqa: E402
-from mcp.server.fastmcp import FastMCP  # noqa: E402
-
-from app.datasets import spec_from_env  # noqa: E402
+import pandas as pd
+from mcp.server.fastmcp import FastMCP
 
 mcp = FastMCP("python-tool-server")
+
+_DATA_PATH = Path(__file__).parent.parent.parent / "data" / "sales.csv"
+
 _NUMERIC_STATS = {"mean", "median", "std", "min", "max", "sum", "count"}
 
 
 def _load_df() -> pd.DataFrame:
-    return pd.read_csv(spec_from_env().path)
+    return pd.read_csv(_DATA_PATH)
 
 
 @mcp.tool()
@@ -37,11 +42,17 @@ def compute_correlation(column_x: str, column_y: str) -> dict:
             return {"error": f"[PYTHON_ERROR] Column '{col}' not found. Available: {list(df.columns)}", "result": None}
         if not pd.api.types.is_numeric_dtype(df[col]):
             return {"error": f"[PYTHON_ERROR] Column '{col}' is not numeric.", "result": None}
+
     corr = df[column_x].corr(df[column_y])
-    return {"error": None, "result": {
-        "column_x": column_x, "column_y": column_y,
-        "correlation": round(float(corr), 4), "n": int(df[[column_x, column_y]].dropna().shape[0]),
-    }}
+    return {
+        "error": None,
+        "result": {
+            "column_x": column_x,
+            "column_y": column_y,
+            "correlation": round(float(corr), 4),
+            "n": int(df[[column_x, column_y]].dropna().shape[0]),
+        },
+    }
 
 
 @mcp.tool()
@@ -54,6 +65,7 @@ def compute_stat(column: str, stat: str) -> dict:
         return {"error": f"[PYTHON_ERROR] Unsupported stat '{stat}'. Allowed: {sorted(_NUMERIC_STATS)}", "result": None}
     if not pd.api.types.is_numeric_dtype(df[column]) and stat != "count":
         return {"error": f"[PYTHON_ERROR] Column '{column}' is not numeric.", "result": None}
+
     value = getattr(df[column], stat)()
     return {"error": None, "result": {"column": column, "stat": stat, "value": round(float(value), 4)}}
 

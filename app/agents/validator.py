@@ -1,66 +1,105 @@
 """
 Validator Agent
 
-With the validator flag ON it checks, in order: not-computable, execution error, no result,
-zero rows, all-NULL rows, and column mismatch (SQL ran fine but ignored a column the question
-named, resolved through the dataset's aliases). Each check feeds the retry loop or the
-Interpreter's honest-failure path.
+Checks (in order): did the query error out? did it return zero rows?
+did it return only NULLs? and now — did it actually use the columns the
+question asked about? That last check is what catches the "SQL ran fine
+but answered the wrong question" failure mode (Q3 in the test runs:
+question asked about discount+quantity, generated SQL used sales+quantity
+instead — no execution error, so the retry loop alone never caught it).
 
-With the flag OFF (ablation baseline) only the hard minimum remains: a query that errored or
-produced nothing cannot be narrated, so it is still marked invalid; every SEMANTIC check is skipped.
 """
 
-from app.config import PipelineFlags
-from app.datasets import default_dataset_name, get_dataset
 from app.state import GraphState
 from app.utils import mentioned_columns
 
 
 def _all_values_null(rows: list[dict]) -> bool:
-    return bool(rows) and all(v is None for row in rows for v in row.values())
-
-
-def _annotate(attempts, validated, missing):
-    attempts = [dict(a) for a in (attempts or [])]
-    if attempts:
-        attempts[-1]["validated"] = validated
-        attempts[-1]["missing_columns"] = missing
-    return attempts
+    if not rows:
+        return False
+    for row in rows:
+        for v in row.values():
+            if v is not None:
+                return False
+    return True
 
 
 def validator_node(state: GraphState) -> GraphState:
-    flags = PipelineFlags.from_state(state)
-    trace = list(state.get("trace", []))
-    sql_error, sql_result = state.get("sql_error"), state.get("sql_result")
-    dataset = state.get("dataset_name") or default_dataset_name()
-    missing_columns = None
+    trace = state.get("trace", [])
+
+    sql_error = state.get("sql_error")
+    sql_result = state.get("sql_result")
+    sql_query = state.get("sql_query") or ""
+    schema_columns = state.get("schema_columns") or []
 
     if state.get("used_python"):
-        validated = not sql_error
-        notes = f"OK - python tool returned {len(sql_result or [])} row(s)." if validated else (sql_error or "python tool failed")
-    elif state.get("not_computable"):
-        validated, notes = False, sql_error or "This cannot be computed from the available data."
+        # Python Agent results are already structured/validated at the tool
+        # level (see python_tool_server.py) — just check for a tool error.
+        if state.get("sql_error") or not sql_result:
+            trace.append(
+                {
+                    "agent": "validator",
+                    "action": "check_result",
+                    "detail": f"Python tool failed: {state.get('sql_error')}",
+                }
+            )
+            return {
+                **state,
+                "validated": False,
+                "validation_notes": state.get("sql_error") or "Empty Python result",
+                "missing_columns": None,
+                "trace": trace,
+                "status": "interpreting",
+            }
+        notes = f"OK — python tool returned {len(sql_result or [])} row(s)."
+        trace.append({"agent": "validator", "action": "check_result", "detail": notes})
+        return {
+            **state,
+            "validated": True,
+            "validation_notes": notes,
+            "missing_columns": None,
+            "trace": trace,
+            "status": "interpreting",
+        }
+
+    missing_columns = None
+
+    if state.get("not_computable"):
+        validated = False
+        notes = sql_error or "This cannot be computed from the available data."
     elif sql_error:
-        validated, notes = False, f"SQL failed: {sql_error}"
+        validated = False
+        notes = f"SQL failed: {sql_error}"
     elif sql_result is None:
-        validated, notes = False, "No SQL result present (SQL step may have been skipped)."
-    elif not flags.validator:
-        validated, notes = True, f"OK (validator disabled) - {len(sql_result)} row(s) returned."
+        validated = False
+        notes = "No SQL result present (SQL step may have been skipped)."
     elif len(sql_result) == 0:
-        validated, notes = False, "Query executed but returned zero rows - question may not match the data."
+        validated = False
+        notes = (
+            "Query executed but returned zero rows — question may not match the data."
+        )
     elif _all_values_null(sql_result):
-        validated, notes = False, "Query executed but every value returned was NULL - likely no matching data (e.g. a filter value that doesn't exist)."
+        validated = False
+        notes = "Query executed but every value returned was NULL — likely no matching data (e.g. a filter value that doesn't exist)."
     else:
-        columns = state.get("schema_columns") or []
-        question_cols = mentioned_columns(state["raw_query"], columns, get_dataset(dataset).aliases)
-        sql_cols = mentioned_columns(state.get("sql_query") or "", columns)
+        question_cols = mentioned_columns(state["raw_query"], schema_columns)
+        sql_cols = mentioned_columns(sql_query, schema_columns)
         missing = [c for c in question_cols if c not in sql_cols]
         if missing:
-            validated, missing_columns = False, missing
+            validated = False
+            missing_columns = missing
             notes = f"SQL executed but ignored column(s) the question asked about: {missing}"
         else:
-            validated, notes = True, f"OK - {len(sql_result)} row(s) returned."
+            validated = True
+            notes = f"OK — {len(sql_result)} row(s) returned."
 
     trace.append({"agent": "validator", "action": "check_result", "detail": notes})
-    return {**state, "validated": validated, "validation_notes": notes, "missing_columns": missing_columns,
-            "attempts": _annotate(state.get("attempts"), validated, missing_columns), "trace": trace, "status": "interpreting"}
+
+    return {
+        **state,
+        "validated": validated,
+        "validation_notes": notes,
+        "missing_columns": missing_columns,
+        "trace": trace,
+        "status": "interpreting",
+    }

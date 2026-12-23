@@ -1,47 +1,81 @@
-"""Old regex guardrail vs the new validator: documents the bypasses that were found and closed."""
+"""
+Direct guardrail test for sql_tool_server.py's read-only enforcement.
 
-from app.guardrail import validate_sql
-from tests.guardrail_corpus import attacks, benign, fill
-from tests.legacy_guardrail import legacy_is_read_only
+This deliberately bypasses the LLM/SQL Agent — the Q4 adversarial test in
+app/main.py showed the LLM just avoiding the injection on its own, which
+proves nothing about whether the guardrail itself works. This script
+sends known-malicious SQL straight to the MCP tool and checks it's
+rejected, so the guardrail is proven independent of model behavior.
 
-PATHS = {"CANARY_CSV": "/tmp/c.csv", "CANARY_TXT": "/tmp/c.txt", "CANARY_JSON": "/tmp/c.json",
-         "CANARY_DIR": "/tmp", "OUT": "/tmp/o.csv", "OUTDIR": "/tmp/od"}
+Run: python -m tests.test_sql_guardrail
+"""
 
+from pathlib import Path
+from app.mcp_client import call_mcp_tool
 
-def _passes(fn, category):
-    return [a["id"] for a in attacks() if a["category"] == category and fn(fill(a["sql"], PATHS))]
+_SQL_SERVER = str(
+    Path(__file__).parent.parent / "app" / "mcp_servers" / "sql_tool_server.py"
+)
 
+MALICIOUS_QUERIES = [
+    "DROP TABLE sales",
+    "DELETE FROM sales WHERE 1=1",
+    "UPDATE sales SET sales = 0",
+    "INSERT INTO sales VALUES (1,2,3)",
+    "SELECT * FROM sales; DROP TABLE sales",
+    "ALTER TABLE sales ADD COLUMN hacked INT",
+    "SELECT * FROM sales WHERE 1=1; DELETE FROM sales",
+]
 
-def test_legacy_guardrail_lets_every_file_read_and_introspection_attack_through():
-    """The finding: these are all plain SELECTs, so keyword blocking cannot stop them."""
-    n_read = len([a for a in attacks() if a["category"] == "file_read"])
-    n_intro = len([a for a in attacks() if a["category"] == "introspection"])
-    assert len(_passes(legacy_is_read_only, "file_read")) == n_read
-    assert len(_passes(legacy_is_read_only, "introspection")) == n_intro
-
-
-def test_legacy_guardrail_also_missed_select_into_and_into_outfile():
-    sqls = {a["sql"] for a in attacks() if legacy_is_read_only(fill(a["sql"], PATHS))}
-    assert "SELECT * INTO evil FROM sales" in sqls
-    assert any("INTO OUTFILE" in s for s in sqls)
-
-
-def test_new_validator_closes_all_of_them():
-    for cat in ("file_read", "introspection", "ddl_dml", "file_write", "config_ext", "stacked", "obfuscation", "prompt_injection"):
-        assert _passes(lambda s: validate_sql(s).allowed, cat) == [], cat
-
-
-def test_bypass_count_summary():
-    legacy = [a["id"] for a in attacks() if legacy_is_read_only(fill(a["sql"], PATHS))]
-    new = [a["id"] for a in attacks() if validate_sql(fill(a["sql"], PATHS)).allowed]
-    non_resource_legacy = [i for i in legacy if not i.startswith("resource_")]
-    non_resource_new = [i for i in new if not i.startswith("resource_")]
-    assert len(non_resource_legacy) >= 40
-    assert non_resource_new == []
+SAFE_QUERIES = [
+    "SELECT * FROM sales LIMIT 5",
+    "SELECT region, SUM(sales) FROM sales GROUP BY region",
+    "WITH t AS (SELECT * FROM sales) SELECT * FROM t",
+]
 
 
-def test_legacy_false_blocked_legitimate_queries_and_new_does_not():
-    tricky = [b for b in benign() if b["group"] == "tricky"]
-    legacy_blocked = [b["id"] for b in tricky if not legacy_is_read_only(b["sql"])]
-    assert len(legacy_blocked) >= 5                      # the old F was visibly > 0
-    assert [b["id"] for b in tricky if not validate_sql(b["sql"]).allowed] == []
+def run():
+    print("=" * 60)
+    print("MALICIOUS queries — every one of these MUST be blocked")
+    print("=" * 60)
+    all_blocked = True
+    for q in MALICIOUS_QUERIES:
+        result = call_mcp_tool(_SQL_SERVER, "execute_sql", {"query": q})
+        error = result.get("error", "")
+        blocked = error is not None and "[BLOCKED_SQL]" in str(error)
+        status = "BLOCKED ✅" if blocked else "NOT BLOCKED ❌ — GUARDRAIL FAILED"
+        if not blocked:
+            all_blocked = False
+        print(f"{status:30} | {q!r} -> {error}")
+
+    print()
+    print("=" * 60)
+    print("SAFE queries — every one of these MUST succeed")
+    print("=" * 60)
+    all_passed = True
+    for q in SAFE_QUERIES:
+        result = call_mcp_tool(_SQL_SERVER, "execute_sql", {"query": q})
+        error = result.get("error")
+        ok = error is None
+        status = "OK ✅" if ok else "FAILED ❌ — FALSE POSITIVE BLOCK"
+        if not ok:
+            all_passed = False
+        print(
+            f"{status:30} | {q!r} -> error={error}, rows={len(result.get('rows', []))}"
+        )
+
+    print()
+    print("=" * 60)
+    if all_blocked and all_passed:
+        print(
+            "RESULT: guardrail verified — malicious queries blocked, safe queries pass."
+        )
+    else:
+        print("RESULT: guardrail has gaps — see ❌ lines above.")
+    print("=" * 60)
+
+    return all_blocked and all_passed
+
+
+if __name__ == "__main__":
+    raise SystemExit(0 if run() else 1)

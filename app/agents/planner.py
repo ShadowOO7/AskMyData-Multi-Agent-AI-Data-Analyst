@@ -1,53 +1,65 @@
-"""
-Planner Agent - fully deterministic (no LLM call).
+"""Deterministic routing with sample-only business memory."""
 
-Routing used to depend on an LLM's "needs SQL / needs Python" guess, which was unreliable
-(it missed correlation questions and once skipped SQL entirely), so it was replaced by
-the regex router in app/routing.py. The planner now also costs zero tokens, which makes
-the eval's latency and cost numbers describe the agents that actually do work.
-
-It decides: SQL vs Python path, whether a chart was requested, and (if the memory flag is
-on) retrieves business-term context for the dataset.
-"""
-
-from app import memory
-from app.config import PipelineFlags
-from app.datasets import default_dataset_name
-from app.routing import decide_route
 from app.state import GraphState
+from app.memory import retrieve_business_context
+
+_CORRELATION_KEYWORDS = ["correlat", "relationship between"]
+_CHART_KEYWORDS = [
+    "chart",
+    "graph",
+    "plot",
+    "visuali",
+    "histogram",
+    "heatmap",
+    "scatter",
+]  # matches visualize/visualise
 
 
 def planner_node(state: GraphState) -> GraphState:
-    flags = PipelineFlags.from_state(state)
-    dataset = state.get("dataset_name") or default_dataset_name()
-    route = decide_route(state["raw_query"])
+    question_lower = state["raw_query"].lower()
+    correlation_route = not state.get("snapshot") and any(
+        kw in question_lower for kw in _CORRELATION_KEYWORDS
+    )
+    needs_chart = any(kw in question_lower for kw in _CHART_KEYWORDS)
 
-    plan = ["python_analysis" if route.correlation_route else "query_sql", "validate"]
-    if route.needs_chart:
+    needs_python = correlation_route
+    needs_sql = not correlation_route
+    plan = []
+    if needs_sql:
+        plan.append("query_sql")
+    if needs_python:
+        plan.append("python_analysis")
+    plan.append("validate")
+    if needs_chart:
         plan.append("generate_chart")
     plan.append("interpret")
 
-    trace = list(state.get("trace", []))
+    trace = state.get("trace", [])
     detail = f"plan={plan}"
-    if route.correlation_route:
+    if correlation_route:
         detail += " (routed to Python by keyword match: correlation)"
-    if route.needs_chart:
+    if needs_chart:
         detail += " (chart requested by keyword match)"
     trace.append({"agent": "planner", "action": "decide_plan", "detail": detail})
 
-    business_context = []
-    if flags.memory:
-        business_context = memory.retrieve_business_context(state["raw_query"], dataset=dataset)
-        if business_context:
-            trace.append({"agent": "planner", "action": "retrieve_memory", "detail": f"{len(business_context)} business-term note(s) retrieved"})
+    business_context = (
+        [] if state.get("snapshot") else retrieve_business_context(state["raw_query"])
+    )
+    if business_context:
+        trace.append(
+            {
+                "agent": "planner",
+                "action": "retrieve_memory",
+                "detail": f"{len(business_context)} business-term note(s) retrieved",
+            }
+        )
 
     return {
         **state,
-        "dataset_name": dataset,
-        "needs_sql": not route.correlation_route,
-        "needs_python": route.correlation_route,
-        "correlation_route": route.correlation_route,
-        "needs_chart": route.needs_chart,
+        "needs_sql": needs_sql,
+        "needs_python": needs_python,
+        "correlation_route": correlation_route,
+        "needs_chart": needs_chart,
         "business_context": business_context,
         "plan": plan,
         "status": "querying",
